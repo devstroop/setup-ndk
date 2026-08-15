@@ -70,6 +70,9 @@ jobs:
         run: |
           HOST_DIR="$(ls "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt")"
           NDK_BIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/$HOST_DIR/bin"
+          echo "prebuilt host dir: $HOST_DIR"
+          echo "clang: $(ls -la "$NDK_BIN/clang" 2>&1 | sed 's/  */ /g')"
+          set -x
           "$NDK_BIN/aarch64-linux-android21-clang" -shared -fPIC -O2 \
             -o "$RUNNER_TEMP/libhello-arm64.so" .fixtures/smoke/hello.c
           "$NDK_BIN/x86_64-linux-android21-clang" -shared -fPIC -O2 \
