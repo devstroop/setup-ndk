@@ -18,6 +18,7 @@
 set -euo pipefail
 
 MANIFEST_URL="${MANIFEST_URL:-https://dl.google.com/android/repository/repository2-3.xml}"
+REPO_BASE="${REPO_BASE:-https://dl.google.com/android/repository}"
 
 python() {
     if command -v python3 >/dev/null 2>&1; then
@@ -157,7 +158,7 @@ PYEOF
     fi
     emit "ndk-version" "$version"
     emit "ndk-name" "$name"
-    emit "url" "$url"
+    emit "url" "$REPO_BASE/$url"
     emit "shasum" "$shasum"
     echo "setup-ndk: resolved $name (${version}) for '$hostos'"
     echo "setup-ndk: $url"
