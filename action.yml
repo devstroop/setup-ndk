@@ -1,0 +1,93 @@
+name: 'Setup Android NDK'
+description: 'Install a pinned Android NDK from Google''s official repository manifest (repository2-3.xml, SHA-1 verified) and export ANDROID_NDK_HOME / ANDROID_NDK_ROOT. Version-aware: "latest" (newest stable), an exact release like "27.2.12479018", a line like "28" or "r27" (newest stable on that line), or a legacy release like "r27c". Composite action — no Node runtime.'
+author: 'devstroop'
+
+branding:
+  icon: 'hard-drive'
+  color: 'green'
+
+inputs:
+  version:
+    description: >
+      NDK version to request: "latest" (newest stable, default), an exact
+      release ("27.2.12479018" or "r27c"), or a major line ("28" / "r27" —
+      newest stable on that line). Beta and release-candidate builds are
+      excluded from "latest" and line requests; an exact request can still
+      match them. Resolved against Google's official repository2-3.xml
+      manifest and verified by SHA-1.
+    default: 'latest'
+  use-cache:
+    description: >
+      Whether to cache the downloaded NDK (~1 GB) across workflow runs.
+      Keyed by the exact resolved version.
+    default: 'true'
+  cache-key:
+    description: >
+      Additional component appended to the cache key. When using a matrix,
+      include matrix variables so each cell gets its own cache.
+    default: ''
+
+outputs:
+  ndk-version:
+    description: 'Resolved NDK version (e.g. 28.2.13676358).'
+    value: ${{ steps.resolve.outputs.ndk-version }}
+  ndk-root:
+    description: 'NDK root directory (contains toolchains/, ndk-build, ...).'
+    value: ${{ steps.finalize.outputs.ndk-root }}
+  cache-hit:
+    description: '"true" when the NDK was restored from cache.'
+    value: ${{ steps.restore-toolchain.outputs.cache-hit }}
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Resolve NDK version
+      id: resolve
+      shell: bash
+      env:
+        INPUT_VERSION: ${{ inputs.version }}
+        INPUT_CACHE_KEY: ${{ inputs.cache-key }}
+      run: bash "${{ github.action_path }}/scripts/setup-posix.sh" resolve
+
+    - name: Restore toolchain from cache
+      id: restore-toolchain
+      if: inputs.use-cache == 'true'
+      uses: actions/cache/restore@v6
+      with:
+        path: ${{ runner.tool_cache }}/setup-ndk
+        key: setup-ndk-${{ runner.os }}-${{ runner.arch }}-${{ steps.resolve.outputs.ndk-version }}-${{ inputs.cache-key }}
+        # No restore-keys: a fallback hit would restore a different NDK
+        # version than the one the finalize step asserts.
+
+    - name: Install NDK (Linux/macOS)
+      if: runner.os != 'Windows'
+      shell: bash
+      env:
+        DOWNLOAD_URL: ${{ steps.resolve.outputs.url }}
+        EXPECTED_SHA1: ${{ steps.resolve.outputs.shasum }}
+        NDK_VERSION: ${{ steps.resolve.outputs.ndk-version }}
+      run: bash "${{ github.action_path }}/scripts/setup-posix.sh" install
+
+    - name: Install NDK (Windows)
+      if: runner.os == 'Windows'
+      shell: pwsh
+      env:
+        DOWNLOAD_URL: ${{ steps.resolve.outputs.url }}
+        EXPECTED_SHA1: ${{ steps.resolve.outputs.shasum }}
+        NDK_VERSION: ${{ steps.resolve.outputs.ndk-version }}
+      run: pwsh -NoProfile -NonInteractive -File "${{ github.action_path }}/scripts/setup-windows.ps1"
+
+    - name: Export NDK environment and outputs
+      id: finalize
+      shell: bash
+      env:
+        NDK_VERSION: ${{ steps.resolve.outputs.ndk-version }}
+      run: bash "${{ github.action_path }}/scripts/setup-posix.sh" finalize
+
+    - name: Save toolchain to cache
+      if: always() && inputs.use-cache == 'true' && steps.restore-toolchain.outputs.cache-hit != 'true'
+      continue-on-error: true
+      uses: actions/cache/save@v6
+      with:
+        path: ${{ runner.tool_cache }}/setup-ndk
+        key: setup-ndk-${{ runner.os }}-${{ runner.arch }}-${{ steps.resolve.outputs.ndk-version }}-${{ inputs.cache-key }}

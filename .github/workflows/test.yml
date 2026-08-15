@@ -1,0 +1,79 @@
+name: Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  install:
+    name: ${{ matrix.os }} / ${{ matrix.mode }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-15,         os: macOS (aarch64),   mode: exact }
+          - { runner: macos-15-intel,   os: macOS (x86_64),    mode: line }
+          - { runner: ubuntu-latest,    os: Linux (x86_64),    mode: latest }
+          - { runner: ubuntu-24.04-arm, os: Linux (arm64),     mode: exact }
+          - { runner: windows-latest,   os: Windows (x64),     mode: latest }
+          - { runner: windows-11-arm,   os: Windows (arm64),   mode: line }
+    env:
+      PINNED_NDK: 28.2.13676358
+      LINE_NDK: r27
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Setup NDK
+        id: setup
+        uses: ./
+        with:
+          version: ${{ matrix.mode == 'exact' && env.PINNED_NDK || matrix.mode == 'line' && env.LINE_NDK || 'latest' }}
+          cache-key: ${{ matrix.os }}
+
+      - name: Assert outputs
+        shell: bash
+        run: |
+          echo "ndk-version: ${{ steps.setup.outputs.ndk-version }}"
+          echo "ndk-root:    ${{ steps.setup.outputs.ndk-root }}"
+          test -n "${{ steps.setup.outputs.ndk-version }}"
+          test -n "${{ steps.setup.outputs.ndk-root }}"
+          case '${{ matrix.mode }}' in
+            exact) test "${{ steps.setup.outputs.ndk-version }}" = "$PINNED_NDK" ;;
+            line)  test "${{ steps.setup.outputs.ndk-version }}" = "27.3.13750724" ;; # r27d
+            latest) test "${{ steps.setup.outputs.ndk-version }}" = "29.0.14206865" ;; # r29
+          esac || { echo "unexpected resolved version"; exit 1; }
+
+      - name: Assert env vars and toolchain
+        shell: bash
+        run: |
+          test -n "$ANDROID_NDK_HOME"
+          test -n "$ANDROID_NDK_ROOT"
+          test "$ANDROID_NDK_HOME" = "$ANDROID_NDK_ROOT"
+          test -x "$ANDROID_NDK_HOME/ndk-build" || test -f "$ANDROID_NDK_HOME/ndk-build.cmd"
+          test -f "$ANDROID_NDK_HOME/source.properties"
+          grep -q "Pkg.Revision = ${{ steps.setup.outputs.ndk-version }}" \
+            "$ANDROID_NDK_HOME/source.properties" || \
+            { echo "source.properties revision mismatch"; exit 1; }
+          HOST_DIR="$(ls "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt")"
+          command -v "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/$HOST_DIR/bin/clang" \
+            >/dev/null || { echo "clang not on PATH"; exit 1; }
+
+      - name: Cross-compile smoke (arm64-v8a + x86_64)
+        shell: bash
+        run: |
+          HOST_DIR="$(ls "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt")"
+          NDK_BIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/$HOST_DIR/bin"
+          "$NDK_BIN/aarch64-linux-android21-clang" -shared -fPIC -O2 \
+            -o "$RUNNER_TEMP/libhello-arm64.so" .fixtures/smoke/hello.c
+          "$NDK_BIN/x86_64-linux-android21-clang" -shared -fPIC -O2 \
+            -o "$RUNNER_TEMP/libhello-x64.so" .fixtures/smoke/hello.c
+          "$NDK_BIN/llvm-readelf" -h "$RUNNER_TEMP/libhello-arm64.so" | grep -q "AArch64"
+          "$NDK_BIN/llvm-readelf" -h "$RUNNER_TEMP/libhello-x64.so" | grep -q "x86-64"
+          echo "cross-compiled arm64-v8a and x86_64 smoke .so files"
