@@ -71,12 +71,20 @@ jobs:
           HOST_DIR="$(ls "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt")"
           NDK_BIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/$HOST_DIR/bin"
           echo "prebuilt host dir: $HOST_DIR"
-          echo "clang: $(ls -la "$NDK_BIN/clang" 2>&1 | sed 's/  */ /g')"
-          set -x
           "$NDK_BIN/aarch64-linux-android21-clang" -shared -fPIC -O2 \
-            -o "$RUNNER_TEMP/libhello-arm64.so" .fixtures/smoke/hello.c
+            -o "$RUNNER_TEMP/libhello-arm64.so" .fixtures/smoke/hello.c || \
+            { echo "aarch64 compile failed"; exit 1; }
           "$NDK_BIN/x86_64-linux-android21-clang" -shared -fPIC -O2 \
-            -o "$RUNNER_TEMP/libhello-x64.so" .fixtures/smoke/hello.c
-          "$NDK_BIN/llvm-readelf" -h "$RUNNER_TEMP/libhello-arm64.so" | grep -qi "aarch64"
-          "$NDK_BIN/llvm-readelf" -h "$RUNNER_TEMP/libhello-x64.so" | grep -qi "x86-64"
+            -o "$RUNNER_TEMP/libhello-x64.so" .fixtures/smoke/hello.c || \
+            { echo "x86_64 compile failed"; exit 1; }
+          "$NDK_BIN/llvm-readelf" -h "$RUNNER_TEMP/libhello-arm64.so" \
+            > "$RUNNER_TEMP/readelf-arm64.txt" 2>&1 || \
+            { echo "llvm-readelf failed on arm64 .so"; cat "$RUNNER_TEMP/readelf-arm64.txt"; exit 1; }
+          grep -qi "aarch64" "$RUNNER_TEMP/readelf-arm64.txt" || \
+            { echo "no aarch64 machine in readelf output:"; cat "$RUNNER_TEMP/readelf-arm64.txt"; exit 1; }
+          "$NDK_BIN/llvm-readelf" -h "$RUNNER_TEMP/libhello-x64.so" \
+            > "$RUNNER_TEMP/readelf-x64.txt" 2>&1 || \
+            { echo "llvm-readelf failed on x86_64 .so"; cat "$RUNNER_TEMP/readelf-x64.txt"; exit 1; }
+          grep -qi "x86-64" "$RUNNER_TEMP/readelf-x64.txt" || \
+            { echo "no x86-64 machine in readelf output:"; cat "$RUNNER_TEMP/readelf-x64.txt"; exit 1; }
           echo "cross-compiled arm64-v8a and x86_64 smoke .so files"
