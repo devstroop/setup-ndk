@@ -39,7 +39,7 @@ if (Test-Path $dest) {
         }
         if ($hostDir) {
             $binDir = Join-Path $prebuilt "$hostDir\bin"
-            if ((Test-Path (Join-Path $binDir "llvm-symbolizer.exe")) -and (Test-Path (Join-Path $binDir "clang.exe")) -and (Test-Path (Join-Path $binDir "lld.exe"))) {
+            if ((Test-Path (Join-Path $binDir "llvm-symbolizer.exe")) -and (Test-Path (Join-Path $binDir "clang.exe")) -and ((Test-Path (Join-Path $binDir "lld.exe")) -or (Test-Path (Join-Path $binDir "ld.lld.exe")))) {
                 Add-Content -Path $gitHubPath -Value $binDir
                 Write-Host "setup-ndk: restored from cache at $dest"
                 Write-Host "setup-ndk: llvm toolchain: $binDir"
@@ -100,7 +100,7 @@ try {
         $hostDir = $dir.Name
     }
     $binDir = Join-Path $prebuilt "$hostDir\bin"
-    if (-not (Test-Path (Join-Path $binDir "llvm-symbolizer.exe")) -or -not (Test-Path (Join-Path $binDir "clang.exe")) -or -not (Test-Path (Join-Path $binDir "lld.exe"))) {
+    if (-not (Test-Path (Join-Path $binDir "llvm-symbolizer.exe")) -or -not (Test-Path (Join-Path $binDir "clang.exe")) -or ((-not (Test-Path (Join-Path $binDir "lld.exe"))) -and (-not (Test-Path (Join-Path $binDir "ld.lld.exe"))))) {
         throw "llvm toolchain binaries not found under $prebuilt"
     }
     Add-Content -Path $gitHubPath -Value $binDir

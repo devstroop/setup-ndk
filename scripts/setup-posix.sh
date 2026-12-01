@@ -242,7 +242,7 @@ install() {
             host_dir="$(find_prebuilt "$prebuilt" 2>/dev/null)" || host_dir=""
             if [ -n "$host_dir" ]; then
                 bin_dir="$prebuilt/$host_dir/bin"
-                if [ -x "$bin_dir/clang" ] && [ -x "$bin_dir/llvm-symbolizer" ] && [ -x "$bin_dir/lld" ]; then
+                if [ -x "$bin_dir/clang" ] && [ -x "$bin_dir/llvm-symbolizer" ] && { [ -x "$bin_dir/lld" ] || [ -x "$bin_dir/ld.lld" ]; }; then
                     echo "$bin_dir" >> "$GITHUB_PATH"
                     echo "setup-ndk: restored from cache at $dest"
                     echo "setup-ndk: llvm toolchain: $bin_dir"
@@ -279,7 +279,7 @@ install() {
     local host_dir2 bin_dir2
     host_dir2="$(find_prebuilt "$dest/toolchains/llvm/prebuilt")"
     bin_dir2="$dest/toolchains/llvm/prebuilt/$host_dir2/bin"
-    if [ ! -x "$bin_dir2/clang" ] || [ ! -x "$bin_dir2/llvm-symbolizer" ] || [ ! -x "$bin_dir2/lld" ]; then
+    if [ ! -x "$bin_dir2/clang" ] || [ ! -x "$bin_dir2/llvm-symbolizer" ] || { [ ! -x "$bin_dir2/lld" ] && [ ! -x "$bin_dir2/ld.lld" ]; }; then
         echo "setup-ndk: llvm toolchain binaries not found under $dest/toolchains/llvm/prebuilt" >&2
         exit 1
     fi
