@@ -70,12 +70,17 @@ resolve() {
     manifest="$(fetch_manifest)"
     # Resolves the requested version and prints: version<TAB>legacy<TAB>url<TAB>sha1
     local info
-    info="$(INPUT_VERSION="$INPUT_VERSION" hostos="$hostos" python - "$manifest" <<'PYEOF'
+    info="$(INPUT_VERSION="$INPUT_VERSION" hostos="$hostos" arch="$arch" python - "$manifest" <<'PYEOF'
 import os, re, sys
 
 manifest_path = sys.argv[1]
 requested = os.environ["INPUT_VERSION"] or "latest"
 hostos = os.environ["hostos"]
+arch = os.environ.get("arch", "").strip().lower()
+_aliases = {"x64": "x86_64", "amd64": "x86_64", "x86_32": "x86", "arm64": "aarch64", "arm": "aarch64"}
+arch = _aliases.get(arch, arch)
+if not arch:
+    sys.exit("setup-ndk: unable to determine host architecture")
 
 with open(manifest_path, encoding="utf-8", errors="replace") as f:
     xml = f.read()
@@ -88,7 +93,7 @@ for m in re.finditer(r'<remotePackage path="ndk;([^"]+)"[^>]*>(.*?)</remotePacka
     version = m.group(1)
     body = m.group(2)
     legacy = version
-    arch_map = {}
+    archives = []
     for a in re.finditer(r'<archive>(.*?)</archive>', body, re.S):
         ab = a.group(1)
         u = re.search(r'<url>([^<]+)</url>', ab)
@@ -100,9 +105,28 @@ for m in re.finditer(r'<remotePackage path="ndk;([^"]+)"[^>]*>(.*?)</remotePacka
         nm = re.match(r"android-ndk-([a-z0-9-]+?)(?:-(?:darwin|linux|windows)(?:-(?:x86_64|aarch64))?)?\.zip$", url)
         if nm and nm.group(1).startswith("r"):
             legacy = nm.group(1)
-        arch_map[h.group(1)] = (url, c.group(1))
-    if arch_map:
-        packages.append((version, legacy, arch_map))
+        ha = re.search(r'<host-arch>([^<]+)</host-arch>', ab)
+        if ha:
+            hv = ha.group(1).strip().lower()
+            if hv in ("aarch64", "arm64", "arm"):
+                aarch = "aarch64"
+            elif hv in ("x64", "x86_64", "amd64"):
+                aarch = "x86_64"
+            elif hv in ("x86", "x86_32"):
+                aarch = "x86"
+            else:
+                aarch = hv
+        elif "aarch64" in url:
+            aarch = "aarch64"
+        elif "x86_64" in url:
+            aarch = "x86_64"
+        elif "x86" in url:
+            aarch = "x86"
+        else:
+            aarch = None
+        archives.append((h.group(1), aarch, url, c.group(1)))
+    if archives:
+        packages.append((version, legacy, archives))
 
 def key(p):
     return tuple(int(x) for x in p[0].split("."))
@@ -138,10 +162,26 @@ else:
     sys.exit(f"setup-ndk: unsupported version request '{requested}' (use latest, X.Y.Z, X, rXX, rXXc)")
 
 entry = match[1] if match[1].startswith("r") else match[0]
-if hostos not in match[2]:
-    avail = ", ".join(sorted(match[2].keys()))
+candidates = [a for a in match[2] if a[0] == hostos]
+if not candidates:
+    avail = ", ".join(sorted({a[0] for a in match[2]}))
     sys.exit(f"setup-ndk: NDK {match[0]} has no archive for host-os '{hostos}' (available: {avail})")
-url, sha1 = match[2][hostos]
+# Only exact host-arch matches or universal (arch-less) archives are
+# acceptable. An explicit non-matching architecture is never selected.
+compatible = []
+for a in candidates:
+    aa = a[1]
+    if aa is not None and aa != arch:
+        continue
+    if aa == arch:
+        compatible.append((2, a))
+    elif aa is None:
+        compatible.append((1, a))
+if not compatible:
+    avail = ", ".join(sorted({a[1] or "?" for a in candidates}))
+    sys.exit(f"setup-ndk: NDK {match[0]} has no archive compatible with arch '{arch or 'unknown'}' (available: {avail})")
+best = max(compatible, key=lambda x: x[0])[1]
+url, sha1 = best[2], best[3]
 print(f"{match[0]}\t{entry}\t{url}\t{sha1}")
 PYEOF
 )"
