@@ -18,6 +18,37 @@ if (-not $version) { throw "NDK_VERSION is required" }
 $gitHubPath = $env:GITHUB_PATH
 if (-not $gitHubPath) { throw "GITHUB_PATH is required" }
 
+$installDir = Join-Path $toolCache "setup-ndk\$version"
+$dest = Join-Path $installDir "android-ndk"
+
+# Cache hit: skip the download if a valid install already exists.
+if (Test-Path $dest) {
+    $prebuilt = Join-Path $dest "toolchains\llvm\prebuilt"
+    if (Test-Path $prebuilt) {
+        $hostDir = $null
+        $candidates = @("windows-x86_64", "windows-aarch64")
+        if ($env:RUNNER_ARCH -match "ARM" -or $env:PROCESSOR_ARCHITECTURE -match "ARM") {
+            $candidates = @("windows-aarch64", "windows-x86_64")
+        }
+        foreach ($c in $candidates) {
+            if (Test-Path (Join-Path $prebuilt $c)) { $hostDir = $c; break }
+        }
+        if (-not $hostDir) {
+            $d = Get-ChildItem -Path $prebuilt -Directory | Select-Object -First 1
+            if ($d) { $hostDir = $d.Name }
+        }
+        if ($hostDir) {
+            $binDir = Join-Path $prebuilt "$hostDir\bin"
+            if ((Test-Path (Join-Path $binDir "llvm-symbolizer.exe")) -and (Test-Path (Join-Path $binDir "clang.exe")) -and (Test-Path (Join-Path $binDir "lld.exe"))) {
+                Add-Content -Path $gitHubPath -Value $binDir
+                Write-Host "setup-ndk: restored from cache at $dest"
+                Write-Host "setup-ndk: llvm toolchain: $binDir"
+                return
+            }
+        }
+    }
+}
+
 $tmp = Join-Path $env:RUNNER_TEMP "setup-ndk-$([System.Guid]::NewGuid().ToString('N'))"
 New-Item -ItemType Directory -Path $tmp -Force | Out-Null
 try {
@@ -56,7 +87,6 @@ try {
         throw "extracted archive contains no 'android-ndk-*' directory"
     }
 
-    $installDir = Join-Path $toolCache "setup-ndk\$version"
     New-Item -ItemType Directory -Path $installDir -Force | Out-Null
     $dest = Join-Path $installDir "android-ndk"
     if (Test-Path $dest) { Remove-Item -Recurse -Force $dest }
@@ -70,7 +100,7 @@ try {
         $hostDir = $dir.Name
     }
     $binDir = Join-Path $prebuilt "$hostDir\bin"
-    if (-not (Test-Path (Join-Path $binDir "llvm-symbolizer.exe"))) {
+    if (-not (Test-Path (Join-Path $binDir "llvm-symbolizer.exe")) -or -not (Test-Path (Join-Path $binDir "clang.exe")) -or -not (Test-Path (Join-Path $binDir "lld.exe"))) {
         throw "llvm toolchain binaries not found under $prebuilt"
     }
     Add-Content -Path $gitHubPath -Value $binDir

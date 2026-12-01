@@ -224,6 +224,34 @@ verify_sha1() { # file expected
 install() {
     local tool_cache="${RUNNER_TOOL_CACHE:?RUNNER_TOOL_CACHE is required}"
     local version="${NDK_VERSION:?NDK_VERSION is required}"
+    local arch
+    arch="$(platform_key | cut -d'|' -f2)"
+    if [ -z "$arch" ]; then
+        echo "setup-ndk: unable to determine host architecture" >&2
+        exit 1
+    fi
+    local install_dir="$tool_cache/setup-ndk/$version"
+    local dest="$install_dir/android-ndk"
+
+    # Cache hit: a previous run (or restore) already populated the install dir.
+    # Skip the ~1 GB download and just re-export the toolchain onto PATH.
+    if [ -d "$dest" ]; then
+        local prebuilt="$dest/toolchains/llvm/prebuilt"
+        if [ -d "$prebuilt" ]; then
+            local host_dir bin_dir
+            host_dir="$(find_prebuilt "$prebuilt" 2>/dev/null)" || host_dir=""
+            if [ -n "$host_dir" ]; then
+                bin_dir="$prebuilt/$host_dir/bin"
+                if [ -x "$bin_dir/clang" ] && [ -x "$bin_dir/llvm-symbolizer" ] && [ -x "$bin_dir/lld" ]; then
+                    echo "$bin_dir" >> "$GITHUB_PATH"
+                    echo "setup-ndk: restored from cache at $dest"
+                    echo "setup-ndk: llvm toolchain: $bin_dir"
+                    return 0
+                fi
+            fi
+        fi
+    fi
+
     # Global var: the EXIT trap must reference it after the function's
     # locals (incl. tmp) have gone out of scope.
     SETUP_NDK_TMP="$(mktemp -d)"
@@ -244,22 +272,20 @@ install() {
         exit 1
     fi
 
-    local install_dir="$tool_cache/setup-ndk/$version"
     mkdir -p "$install_dir"
-    rm -rf "$install_dir/android-ndk"  # avoid nesting into a stale install
-    mv "$ndk_dir" "$install_dir/android-ndk"
+    rm -rf "$dest"  # avoid nesting into a stale install
+    mv "$ndk_dir" "$dest"
 
-    local prebuilt="$install_dir/android-ndk/toolchains/llvm/prebuilt"
-    local host_dir
-    host_dir="$(find_prebuilt "$prebuilt")"
-    local bin_dir="$prebuilt/$host_dir/bin"
-    if [ ! -x "$bin_dir/llvm-symbolizer" ] && [ ! -x "$bin_dir/clang" ]; then
-        echo "setup-ndk: llvm toolchain binaries not found under $prebuilt" >&2
+    local host_dir2 bin_dir2
+    host_dir2="$(find_prebuilt "$dest/toolchains/llvm/prebuilt")"
+    bin_dir2="$dest/toolchains/llvm/prebuilt/$host_dir2/bin"
+    if [ ! -x "$bin_dir2/clang" ] || [ ! -x "$bin_dir2/llvm-symbolizer" ] || [ ! -x "$bin_dir2/lld" ]; then
+        echo "setup-ndk: llvm toolchain binaries not found under $dest/toolchains/llvm/prebuilt" >&2
         exit 1
     fi
-    echo "$bin_dir" >> "$GITHUB_PATH"
-    echo "setup-ndk: installed to $install_dir/android-ndk"
-    echo "setup-ndk: llvm toolchain: $bin_dir"
+    echo "$bin_dir2" >> "$GITHUB_PATH"
+    echo "setup-ndk: installed to $dest"
+    echo "setup-ndk: llvm toolchain: $bin_dir2"
 }
 
 # Prefer the host-native prebuilt directory; fall back to the first one
